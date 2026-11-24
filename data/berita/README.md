@@ -1,8 +1,7 @@
 # Titik kejadian yang dilengkapi berita
 
-`titik_berita_2025_2026.csv` berisi **kejadian kriminal nyata** di Kabupaten Bandung yang diberitakan media pada 2025–2026,
-masing-masing dengan tautan berita. Dibangun oleh `data/scripts/bangun_titik_berita.py` (daftar kejadiannya ada di dalam skrip,
-mudah ditambah).
+`titik_berita_2024_2026.csv` berisi **31 kejadian kriminal nyata** di Kabupaten Bandung (19 Polsek) yang diberitakan media pada 2024–2026
+(3 di 2024, 13 di 2025, 15 di 2026), masing-masing dengan tautan berita. Dibangun oleh `data/scripts/bangun_titik_berita.py` dari daftar `daftar_berita.json` (mudah ditambah; hanya masukkan tautan yang benar-benar ada).
 
 ## Yang perlu diketahui
 - **Lokasi marker = perkiraan.** Berita biasanya hanya menyebut kecamatan/desa, jadi marker diletakkan di dalam poligon Polsek yang
@@ -20,3 +19,9 @@ mudah ditambah).
 Halaman **Titik Kejadian -> Impor titik dari CSV** (klik "Periksa dulu", lalu "Simpan"), atau `POST /api/titik/import`.
 Kolom berita yang didukung: `sumber, akurasi, polsek, judul_berita, sumber_berita, url_berita, tanggal_berita, ringkasan`.
 Lalu di Peta nyalakan **Kejadian dengan berita**.
+
+## Setelah mengganti poligon wilayah
+`id_polsek` pada titik lama tidak dihitung ulang. Hapus titik berita lalu impor ulang CSV ini:
+```
+DELETE FROM titik_kejadian WHERE sumber_data = 'berita';
+```

@@ -6,7 +6,7 @@
 | File | Isi |
 |---|---|
 | `Rekap_Data_Kriminalitas_2025.csv`, `Rekap_Data_Kriminalitas_2026.csv` | Rekap per Polsek x 18 jenis, **format sama** dengan `data/rekap_kriminalitas_2024.csv`. 2026 = periode Januari–Oktober. |
-| `titik_simulasi_2024_2026.csv` | Satu baris per kasus (`lat,lng,jenis,tanggal,sumber,akurasi,polsek`), koordinat acak **di dalam poligon Polsek**. Jumlah per Polsek x jenis x tahun sama persis dengan rekapnya (2024 memakai jumlah asli). Semua bersumber `simulasi`. |
+| `titik_simulasi_2024_2026.csv` | Satu baris per kasus (`lat,lng,jenis,tanggal,sumber,akurasi,polsek`), koordinat acak **di dalam poligon Polsek (poligon kecamatan resmi yang baru)**. Jumlah per Polsek x jenis x tahun sama persis dengan rekapnya (2024 memakai jumlah asli). Semua bersumber `simulasi`. |
 
 Dibuat oleh `data/scripts/simulasi_2025_2026.py` (seed tetap, hasil selalu sama):
 `pip install shapely && python data/scripts/simulasi_2025_2026.py`

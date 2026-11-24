@@ -182,15 +182,24 @@ export default function TitikPage() {
   }, []);
 
   useEffect(() => {
+    let batal = false; // abaikan balasan permintaan lama bila filter sudah berganti (balasan bisa tiba tidak berurutan)
     setMemuat(true);
     api
       .titik(token, { ...filter, page: halaman, limit: BATAS })
       .then((r) => {
+        if (batal) return;
         if (r.data.length === 0 && halaman > 1) setHalaman(halaman - 1);
         else setHasil(r);
       })
-      .catch((e) => setPesan({ tipe: 'danger', teks: e.message }))
-      .finally(() => setMemuat(false));
+      .catch((e) => {
+        if (!batal) setPesan({ tipe: 'danger', teks: e.message });
+      })
+      .finally(() => {
+        if (!batal) setMemuat(false);
+      });
+    return () => {
+      batal = true;
+    };
   }, [token, filter, halaman, versi]);
 
   function ubahFilter(kunci, nilai) {

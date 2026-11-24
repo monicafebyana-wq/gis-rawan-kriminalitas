@@ -159,7 +159,7 @@ Atas saran dosen, data diperluas ke 2025 dan 2026 dan titik kejadian dilengkapi 
 | Rekap 2024 | asli (`data/rekap_kriminalitas_2024.csv`) | |
 | Rekap 2025 dan 2026 (Jan–Okt) | **simulasi** untuk pengembangan, bukan data resmi | `data/simulasi/` |
 | Titik kejadian simulasi 2024–2026 (heatmap) | **simulasi** | `data/simulasi/titik_simulasi_2024_2026.csv` |
-| Titik kejadian + berita (16 kejadian nyata, 2025–2026) | nyata, **lokasi perkiraan di tingkat kecamatan** | `data/berita/titik_berita_2025_2026.csv` |
+| Titik kejadian + berita (31 kejadian nyata, 2024–2026, 19 Polsek) | nyata, **lokasi perkiraan di tingkat kecamatan** | `data/berita/titik_berita_2024_2026.csv` |
 
 Peta dan Dashboard otomatis menampilkan peringatan untuk tahun yang punya catatan (tabel `catatan_tahun`) dan untuk titik bersumber simulasi.
 Cara memasukkan data dan batasannya: lihat `data/simulasi/README.md` dan `data/berita/README.md`.
@@ -188,7 +188,10 @@ Hasil yang benar: 12 pengecekan berstatus `LULUS`, lalu `Verifikasi LULUS, polig
 - Geometri tidak valid diperbaiki otomatis lalu dilaporkan di bagian `Info` — cek bentuknya di peta setelah itu.
 - Berkas lain: `sh /seed/import_poligon.sh nama_berkas.geojson` (harus ada di `data/geojson/`).
 - Format GeoJSON: tiap feature wajib punya `properties.id_polsek` (1–27) dan `properties.nama_polsek` yang sama dengan `data/bersih/polsek.csv`.
-- Catatan data saat ini: 27 poligon bentuknya sederhana (7–37 titik per wilayah, cukup untuk peta zonasi). Ada satu "lubang" di tengah wilayah (kemungkinan kecamatan tanpa Polsek di data kita) dan Cimenyan terpisah dari yang lain — keduanya wajar.
+- **Sumber poligon (diperbarui):** batas **31 kecamatan resmi** Kabupaten Bandung (kode 3204, data batas administrasi Kemendagri/BIG, via repo `Alf-Anas/batas-administrasi-indonesia` berkas `2020/Batas Kecamatan SHP.zip`), disederhanakan ~8 m dengan `coverage_simplify` (batas bersama tidak bergeser, tanpa celah/tumpang tindih). 283–1.196 titik per wilayah, total luas 1.754 km² (resmi ±1.762 km²), **tanpa lubang**. Poligon lama (7–37 titik, hasil penyederhanaan kasar GADM) hanya cocok ±91% dengan batas kecamatan dan menyisakan lubang ±17% wilayah.
+- **4 kecamatan tanpa Polsek di data rekap digabung ke Polsek tetangga** (`data/geojson/polsek_kecamatan.json`, bisa diedit): Arjasari -> Pameungpeuk, Rancabali -> Ciwidey, Cilengkrang -> Cimenyan, Kutawaringin -> Soreang. Pemetaan ini sesuai pemberitaan (kasus di Arjasari ditangani Polsek Pameungpeuk, di Rancabali oleh Polsek Ciwidey, di Kutawaringin oleh Polsek Soreang) tetapi **tetap asumsi**; cocokkan dengan pembagian wilayah hukum yang sebenarnya.
+- Membangun ulang: `pip install pyshp shapely`, `python data/scripts/ekstrak_kecamatan_bandung.py "<folder>/Batas Kecamatan"` (butuh shapefile kecamatan seluruh Indonesia), lalu `python data/scripts/bangun_poligon_polsek.py`. `kecamatan_kab_bandung.geojson` (31 kecamatan) sudah disertakan sehingga langkah kedua bisa langsung dijalankan.
+- Setelah mengganti poligon, `id_polsek` pada titik kejadian yang sudah ada **tidak dihitung ulang otomatis**: hapus lalu impor ulang titiknya (lihat `data/simulasi/README.md` dan `data/berita/README.md`).
 
 ## Mock Server (untuk Front End)
 

@@ -150,3 +150,12 @@ def test_kontrak_sama_dengan_mock(client, db_hidup):
             mp = f["properties"]; ap = api[mp["id_polsek"]]
             assert set(ap) == set(mp)
             assert {k: v for k, v in ap.items() if k != "pusat"} == {k: v for k, v in mp.items() if k != "pusat"}
+
+
+def test_respons_besar_dikompres_gzip(client, db_hidup):
+    """Poligon Polsek (ratusan KB) dikirim dengan gzip bila klien mendukung."""
+    r = client.get("/api/polsek?tahun=2024", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"
+    assert len(r.json()["features"]) == 27                                   # httpx otomatis mendekompresi
+    kecil = client.get("/api/health", headers={"Accept-Encoding": "gzip"})
+    assert "content-encoding" not in kecil.headers                           # respons kecil tidak dikompres

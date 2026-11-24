@@ -112,6 +112,11 @@ export const api = {
   // Query spasial: titik koordinat -> Polsek mana / Polsek terdekat
   spasialTitik: (params) => request('/spasial/titik', { params }), // { lat, lng, tahun? }
   spasialTerdekat: (params) => request('/spasial/terdekat', { params }), // { lat, lng, limit?, radius_m?, tahun? }
+  // Kantor Polsek (titik). GeoJSON Point; properties.akurasi: 'tepat' | 'perkiraan' (titik sementara, belum lokasi asli)
+  kantor: () => request('/kantor'),
+  kantorTerdekat: (params) => request('/kantor/terdekat', { params }), // { lat, lng, limit? } -> { data: [{ nama, jarak_meter, akurasi, lat, lng }] }
+  // Jarak titik kejadian -> kantor Polsek-nya (garis lurus, meter), dirangkum per Polsek. Filter sama dengan /heatmap.
+  kantorJarakRingkasan: (params) => request('/kantor/jarak/ringkasan', { params }),
   // Ekspor rekap per Polsek x jenis. format: 'csv' | 'xlsx'. params: { tahun?, jenis?, polsek? }
   unduhRekap: (format, params) => unduh('/export', { ...params, format }, `rekap.${format}`),
 
@@ -132,6 +137,8 @@ export const api = {
   tambahTitik: (token, body) => request('/titik', { method: 'POST', body, token }), // { lat, lng, id_jenis, tanggal, id_polsek? }
   ubahTitik: (token, id, body) => request(`/titik/${id}`, { method: 'PUT', body, token }), // semua field boleh
   hapusTitik: (token, id) => request(`/titik/${id}`, { method: 'DELETE', token }), // khusus admin
+  kantorJarak: (token, params) => request('/kantor/jarak', { params, token }), // jarak tiap titik persis ke kantornya (login)
+  ubahKantor: (token, idPolsek, body) => request(`/kantor/${idPolsek}`, { method: 'PUT', body, token }), // admin: { lat, lng, nama?, alamat? }
   imporTitik: (token, form) => request('/titik/import', { method: 'POST', form, token }), // form: file, dry_run
   imporCsv: (token, form) => request('/import/csv', { method: 'POST', form, token }),
   // Berita yang melengkapi titik kejadian

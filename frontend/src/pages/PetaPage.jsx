@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, GeoJSON, CircleMarker, Tooltip, Popup, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, GeoJSON, CircleMarker, Polyline, Tooltip, Popup, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet.heat'; // harus SESUDAH leaflet: menambah L.heatLayer
 import 'leaflet/dist/leaflet.css';
 import { api } from '../api.js';
+import CatatanTahun from '../components/CatatanTahun.jsx';
 
 // Halaman Peta (/peta): bilah filter di atas, peta besar di kiri, panel Kontrol Layer + Keterangan Zona di kanan.
 // Poligon diwarnai menurut zona; klik poligon untuk melihat rincian jenis kejahatan.
@@ -12,10 +13,11 @@ import { api } from '../api.js';
 // (GET /api/spasial/titik) lewat klik atau GPS. Peringatan per tahun (mis. data simulasi) datang dari GET /api/tahun.
 
 const WARNA = { tinggi: '#D96C7B', sedang: '#F5B58A', rendah: '#9ACDB8' };
-const LABEL = { tinggi: 'Sangat Rawan', sedang: 'Cukup Rawan', rendah: 'Tidak Rawan' };
 const TEKS_ZONA = { tinggi: '#4A1B22', sedang: '#5A3414', rendah: '#16463A' };
 const WARNA_TITIK = '#7C3AED'; // titik kejadian: ungu (tidak bentrok dengan warna zona)
 const WARNA_BERITA = '#0E7490'; // kejadian berita: biru kehijauan tua
+const WARNA_KANTOR = '#0F172A'; // kantor Polsek: biru tua hampir hitam
+const WARNA_GARIS = '#B45309'; // garis titik -> kantor
 const WARNA_CEK = '#1D4ED8'; // penanda Cek lokasi / GPS: biru, seperti penanda lokasi di peta pada umumnya
 const PUSAT_AWAL = [-7.05, 107.55]; // Kab. Bandung
 // Pilihan peta dasar (Kontrol Layer).
@@ -50,6 +52,39 @@ function keParams(f) {
 }
 
 // Pas-kan tampilan peta ke semua poligon yang sedang tampil.
+// Jarak garis lurus (meter) antara dua koordinat, rumus haversine. Hasilnya perkiraan; angka resmi dari backend (/api/kantor/*).
+function meterAntara(lat1, lng1, lat2, lng2) {
+  const r = Math.PI / 180;
+  const h = Math.sin(((lat2 - lat1) * r) / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(((lng2 - lng1) * r) / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(h));
+}
+// Kantor milik Polsek `idPolsek` bila diketahui; kalau tidak, kantor terdekat. null bila data kantor belum termuat.
+function cariKantor(kantor, lat, lng, idPolsek) {
+  if (!kantor) return null;
+  let terbaik = null;
+  for (const f of kantor.features) {
+    const [kl, ka] = f.geometry.coordinates;
+    const k = { ...f.properties, lat: ka, lng: kl, meter: meterAntara(lat, lng, ka, kl) };
+    if (idPolsek != null && k.id_polsek === idPolsek) return { ...k, milikPolsek: true };
+    if (!terbaik || k.meter < terbaik.meter) terbaik = k;
+  }
+  return terbaik;
+}
+const teksJarak = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+
+function InfoJarak({ k }) {
+  if (!k) return null;
+  return (
+    <div className="small mt-2 pt-2 border-top">
+      {k.milikPolsek ? 'Jarak ke kantor ' : 'Kantor terdekat: '}
+      <strong>{k.nama}</strong> ± {teksJarak(k.meter)}
+      <div className="text-secondary">
+        Garis lurus, bukan jarak tempuh.{k.akurasi === 'perkiraan' && ' Lokasi kantor masih perkiraan.'}
+      </div>
+    </div>
+  );
+}
+
 function PasKanPeta({ data }) {
   const map = useMap();
   useEffect(() => {
@@ -188,6 +223,10 @@ export default function PetaPage() {
   const [berita, setBerita] = useState(null); // respons /api/berita-kejadian (GeoJSON)
   const [beritaStatus, setBeritaStatus] = useState('diam'); // diam | memuat | ok | gagal
   const [catatanTahun, setCatatanTahun] = useState({}); // { "2025": "Data simulasi ..." } dari /api/tahun
+  const [kantorAktif, setKantorAktif] = useState(false);
+  const [kantor, setKantor] = useState(null); // respons /api/kantor (GeoJSON); juga dipakai untuk jarak di popup titik/berita
+  const [kantorStatus, setKantorStatus] = useState('diam'); // diam | memuat | ok | gagal
+  const [garis, setGaris] = useState(null); // [[lat,lng],[lat,lng]] titik yang popup-nya terbuka -> kantornya
   const [cekAktif, setCekAktif] = useState(false);
   const [cek, setCek] = useState(null); // { lat, lng, hasil | galat }
   const [fokus, setFokus] = useState(null); // posisi GPS pengguna, peta terbang ke sini
@@ -215,17 +254,23 @@ export default function PetaPage() {
 
   // Setiap filter diterapkan: ambil data peta.
   useEffect(() => {
+    let batal = false; // abaikan balasan permintaan lama bila filter sudah berganti (balasan bisa tiba tidak berurutan)
     setStatus('memuat');
     api
       .polsek(keParams(terapkan))
       .then((fc) => {
+        if (batal) return;
         setData(fc);
         setStatus('ok');
       })
       .catch((e) => {
+        if (batal) return;
         setPesanGagal(e.message);
         setStatus('gagal');
       });
+    return () => {
+      batal = true;
+    };
   }, [terapkan]);
 
   // Heatmap: ikut filter tahun, jenis, dan polsek yang sedang diterapkan (filter zona tidak berlaku untuk titik).
@@ -288,12 +333,43 @@ export default function PetaPage() {
     };
   }, [beritaAktif, terapkan]);
 
+  // Data kantor dimuat sekali, bila lapisan kantor ATAU lapisan yang menampilkan jarak (titik/berita) menyala.
+  const perluKantor = kantorAktif || titikAktif || beritaAktif;
+  useEffect(() => {
+    if (!perluKantor || kantor) return undefined;
+    let batal = false;
+    setKantorStatus('memuat');
+    api
+      .kantor()
+      .then((r) => {
+        if (batal) return;
+        setKantor(r);
+        setKantorStatus('ok');
+      })
+      .catch(() => {
+        if (!batal) setKantorStatus('gagal');
+      });
+    return () => {
+      batal = true;
+    };
+  }, [perluKantor, kantor]);
+
+  // Popup titik/berita terbuka -> gambar garis ke kantornya (hilang saat popup ditutup).
+  function bukaJarak(lat, lng, idPolsek) {
+    const k = cariKantor(kantor, lat, lng, idPolsek);
+    setGaris(k ? [[lat, lng], [k.lat, k.lng]] : null);
+  }
+
   async function cekLokasi(ll) {
     const t = { lat: ll.lat, lng: ll.lng };
     setCek({ ...t, memuat: true });
     try {
-      const r = await api.spasialTitik({ lat: ll.lat.toFixed(6), lng: ll.lng.toFixed(6), tahun: terapkan.tahun });
-      setCek({ ...t, hasil: r });
+      const q = { lat: ll.lat.toFixed(6), lng: ll.lng.toFixed(6) };
+      const [r, kt] = await Promise.all([
+        api.spasialTitik({ ...q, tahun: terapkan.tahun }),
+        api.kantorTerdekat({ ...q, limit: 1 }).catch(() => null), // kantor opsional: gagal tidak membatalkan cek wilayah
+      ]);
+      setCek({ ...t, hasil: r, kantor: kt?.data?.[0] || null });
     } catch (e) {
       setCek({ ...t, galat: e.message });
     }
@@ -508,19 +584,20 @@ export default function PetaPage() {
         </div>
       </form>
 
-            {status === 'gagal' && (
+      {status === 'gagal' && (
         <div className="alert alert-danger py-2" role="alert">
           Data belum bisa dimuat ({pesanGagal}). Pastikan backend sudah jalan di <code>http://localhost:3000</code>.
         </div>
       )}
-      {data && (
+      <CatatanTahun catatan={catatanTahun} tahun={terapkan.tahun} />
+      {status === 'ok' && data && (
         <div className="small text-secondary mb-2">
           Menampilkan <strong>{data.features.length}</strong> wilayah · total{' '}
           <strong>{totalKasus}</strong> kasus
           {data.features.length === 0 && ' — tidak ada wilayah yang cocok dengan pilihanmu.'}
         </div>
       )}
-      
+
       <div className="row g-3">
         {/* Peta */}
         <div className="col-12 col-lg-9 d-flex flex-column">
@@ -548,6 +625,7 @@ export default function PetaPage() {
                   center={[d.lat, d.lng]}
                   radius={d.bobot > 1 ? 5 + Math.min(d.bobot, 6) : 4}
                   pathOptions={{ color: '#ffffff', weight: 1, fillColor: WARNA_TITIK, fillOpacity: 0.85 }}
+                  eventHandlers={{ popupopen: () => bukaJarak(d.lat, d.lng, null), popupclose: () => setGaris(null) }}
                 >
                   <Tooltip>{d.bobot === 1 ? d.rincian[0].nama_jenis : `${d.bobot} kejadian`}</Tooltip>
                   <Popup>
@@ -561,6 +639,7 @@ export default function PetaPage() {
                         </li>
                       ))}
                     </ul>
+                    <InfoJarak k={cariKantor(kantor, d.lat, d.lng, null)} />
                   </Popup>
                 </CircleMarker>
               ))}
@@ -570,11 +649,42 @@ export default function PetaPage() {
                   center={[f.geometry.coordinates[1], f.geometry.coordinates[0]]}
                   radius={9}
                   pathOptions={{ color: '#ffffff', weight: 2, fillColor: WARNA_BERITA, fillOpacity: 0.95 }}
+                  eventHandlers={{
+                    popupopen: () => bukaJarak(f.geometry.coordinates[1], f.geometry.coordinates[0], f.properties.id_polsek),
+                    popupclose: () => setGaris(null),
+                  }}
                 >
                   <Tooltip>{f.properties.nama_jenis} · berita</Tooltip>
-                  <Popup maxWidth={320}><PopupBerita p={f.properties} /></Popup>
+                  <Popup maxWidth={320}>
+                    <PopupBerita p={f.properties} />
+                    <InfoJarak k={cariKantor(kantor, f.geometry.coordinates[1], f.geometry.coordinates[0], f.properties.id_polsek)} />
+                  </Popup>
                 </CircleMarker>
               ))}
+              {kantorAktif && kantor && kantor.features.map((f) => (
+                <CircleMarker
+                  key={f.properties.id_polsek}
+                  center={[f.geometry.coordinates[1], f.geometry.coordinates[0]]}
+                  radius={8}
+                  pathOptions={{
+                    color: WARNA_KANTOR, weight: 2, fillColor: '#ffffff', fillOpacity: f.properties.akurasi === 'tepat' ? 1 : 0.5,
+                    dashArray: f.properties.akurasi === 'tepat' ? undefined : '3 3',
+                  }}
+                >
+                  <Tooltip>{f.properties.nama}</Tooltip>
+                  <Popup>
+                    <div className="fw-bold">{f.properties.nama}</div>
+                    {f.properties.alamat && <div className="small">{f.properties.alamat}</div>}
+                    <div className="small text-secondary">
+                      {f.properties.akurasi === 'tepat' ? 'Lokasi kantor' : 'Lokasi PERKIRAAN (titik sementara di dalam wilayah, bukan lokasi kantor asli)'}
+                    </div>
+                  </Popup>
+                </CircleMarker>
+              ))}
+              {garis && <Polyline positions={garis} pathOptions={{ color: WARNA_GARIS, weight: 3, dashArray: '6 6' }} />}
+              {cek?.kantor && (
+                <Polyline positions={[[cek.lat, cek.lng], [cek.kantor.lat, cek.kantor.lng]]} pathOptions={{ color: WARNA_GARIS, weight: 3, dashArray: '6 6' }} />
+              )}
               <KlikPeta aktif={cekAktif} onKlik={cekLokasi} />
               <TerbangKe titik={fokus} />
               {cek && (
@@ -727,6 +837,30 @@ export default function PetaPage() {
               )}
 
               <div className="form-check form-switch mt-2">
+                <input className="form-check-input" type="checkbox" role="switch" id="lap-kantor"
+                  checked={kantorAktif} onChange={(e) => setKantorAktif(e.target.checked)} />
+                <label className="form-check-label" htmlFor="lap-kantor">
+                  <span className="dot" style={{ background: WARNA_KANTOR }} /> Kantor polisi
+                </label>
+              </div>
+              {kantorAktif && (
+                <div className="small text-secondary mt-1">
+                  {kantorStatus === 'memuat' && 'Memuat kantor…'}
+                  {kantorStatus === 'gagal' && <span className="text-danger">Data kantor gagal dimuat.</span>}
+                  {kantorStatus === 'ok' && kantor && kantor.kantor_perkiraan > 0 && (
+                    <span className="text-warning-emphasis">
+                      {kantor.kantor_perkiraan} dari {kantor.kantor_total} kantor masih titik <strong>perkiraan</strong> (lingkaran putus-putus),
+                      belum lokasi asli, jadi jarak yang tampil belum bermakna.
+                    </span>
+                  )}
+                  {kantorStatus === 'ok' && kantor && kantor.kantor_perkiraan === 0 && <>Klik penanda kantor untuk detailnya.</>}
+                </div>
+              )}
+              {(titikAktif || beritaAktif) && kantorStatus === 'ok' && (
+                <div className="small text-secondary mt-1">Klik penanda kejadian untuk melihat garis dan jarak ke kantor polisi.</div>
+              )}
+
+              <div className="form-check form-switch mt-2">
                 <input className="form-check-input" type="checkbox" role="switch" id="lap-cek"
                   checked={cekAktif} onChange={(e) => { setCekAktif(e.target.checked); if (!e.target.checked) setCek(null); }} />
                 <label className="form-check-label" htmlFor="lap-cek">
@@ -759,6 +893,12 @@ export default function PetaPage() {
                         </>
                       ) : (
                         <div>Belum ada poligon wilayah yang tersimpan.</div>
+                      )}
+                      {cek.kantor && (
+                        <div>
+                          Kantor terdekat: <strong>{cek.kantor.nama}</strong> ± {teksJarak(cek.kantor.jarak_meter)}
+                          {cek.kantor.akurasi === 'perkiraan' && <span className="text-secondary"> (lokasi kantor masih perkiraan)</span>}
+                        </div>
                       )}
                     </>
                   )}
